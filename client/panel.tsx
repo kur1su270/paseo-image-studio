@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { useComposers, useRpc, type PluginComposer, type PluginComposerPillItemProps, type PluginComposerPillPopoverProps } from "@getpaseo/plugin/client";
+import { useComposers, useRpc, useTranslation, type PluginComposer, type PluginComposerPillItemProps, type PluginComposerPillPopoverProps } from "@getpaseo/plugin/client";
 import { settingsRpc } from "@getpaseo/plugin";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { imageAttachment, imageMenuItem, imageOptions, imageSource, prepareRpc, type ImageOptions, type ImageRequest } from "../shared/image";
-import { activeSource, initialImageParameters, newSettingsId, sourceCatalogRpc, studioSchema, studioSettings, type SourceSelection, type StudioSettings } from "../shared/settings";
+import { activeSource, autoSource, initialImageParameters, newSettingsId, sourceCatalogRpc, studioSchema, studioSettings, type SourceSelection, type StudioSettings } from "../shared/settings";
+import { messages, type StudioTranslate } from "./messages";
 
 export const panelSettingsRpc = settingsRpc(studioSettings.id);
 export async function decodeSettings(snapshot: Awaited<ReturnType<ImagePanelProps["readSettings"]>>) {
@@ -12,7 +13,7 @@ export async function decodeSettings(snapshot: Awaited<ReturnType<ImagePanelProp
   return { values: studioSchema.parse(snapshot.values), revision: snapshot.revision };
 }
 
-const ratios = ["自动", "1:1", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9"] as const;
+const ratios = ["", "1:1", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9"] as const;
 const resolutions = ["auto", "1K", "2K", "4K"] as const;
 const qualities = ["auto", "low", "medium", "high", "xhigh", "max"] as const;
 const backgrounds = ["auto", "opaque", "transparent"] as const;
@@ -72,7 +73,7 @@ function SearchDropdown({ theme, label, placeholder, options, value, open, onTog
 
   function optionRow(option: DropdownOption) {
     const isSelected = option.value === value;
-    return <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected: isSelected }}
+    return <Pressable key={option.value} accessibilityRole="button" accessibilityLabel={option.label} accessibilityState={{ selected: isSelected }}
       onPress={() => select(option)} style={{ paddingHorizontal: 9, paddingVertical: 7, flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Text style={{ color: foreground, flex: 1, fontSize: 13, fontWeight: isSelected ? "600" : "400" }}>{option.label}</Text>
       {isSelected && <Text accessible={false} style={{ color: foreground }}>✓</Text>}
@@ -134,7 +135,8 @@ function ExistingImagePanel({ agentId, theme, close }: PluginComposerPillPopover
   const prepare = useRpc(prepareRpc);
   const readSettings = useRpc(panelSettingsRpc.read);
   const writeSettings = useRpc(panelSettingsRpc.write);
-  return <ImagePanel theme={theme.colors} getCatalog={sourceId => getCatalog({ sourceId })} readSettings={readSettings}
+  const { t } = useTranslation(messages);
+  return <ImagePanel theme={theme.colors} t={t} getCatalog={sourceId => getCatalog({ sourceId })} readSettings={readSettings}
     writeSettings={writeSettings} canApply={!!composer} onClose={close} apply={async (sourceId, options) => {
     if (!composer) return;
     const { id } = await prepare({ agentId, sourceId, options });
@@ -150,7 +152,8 @@ function ExistingImagePanel({ agentId, theme, close }: PluginComposerPillPopover
 
 export type ImagePanelProps = {
   theme: PanelTheme;
-  getCatalog(sourceId: SourceSelection): Promise<{ models: string[]; status: string }>;
+  t: StudioTranslate;
+  getCatalog(sourceId: SourceSelection): Promise<import("@getpaseo/plugin").RpcOutput<typeof sourceCatalogRpc>>;
   readSettings(input: {}): Promise<import("@getpaseo/plugin").RpcOutput<typeof panelSettingsRpc.read>>;
   writeSettings(input: import("@getpaseo/plugin").RpcInput<typeof panelSettingsRpc.write>): Promise<import("@getpaseo/plugin").RpcOutput<typeof panelSettingsRpc.write>>;
   apply(sourceId: SourceSelection, options: ImageOptions): Promise<void>;
@@ -160,13 +163,13 @@ export type ImagePanelProps = {
   isApplying?(): boolean;
 };
 
-export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, apply, canApply = true, onClose, registerClose }: ImagePanelProps) {
+export function ImagePanel({ theme, t, getCatalog, readSettings, writeSettings, apply, canApply = true, onClose, registerClose }: ImagePanelProps) {
   const [route, setRoute] = useState<SourceSelection>("auto");
   const [settings, setSettings] = useState<Awaited<ReturnType<typeof decodeSettings>>>();
   const [selectedPreset, setSelectedPreset] = useState("");
   const [presetName, setPresetName] = useState("");
   const [model, setModel] = useState("");
-  const [ratio, setRatio] = useState<typeof ratios[number]>("自动");
+  const [ratio, setRatio] = useState<typeof ratios[number]>("");
   const [resolution, setResolution] = useState<ImageRequest["resolution"]>();
   const [dimensions, setDimensions] = useState("");
   const [n, setN] = useState<typeof counts[number]>(1);
@@ -175,7 +178,8 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
   const [complexity, setComplexity] = useState<ImageRequest["complexity"]>();
   const [advanced, setAdvanced] = useState(false);
   const [dropdown, setDropdown] = useState<"presets" | "models">();
-  const [catalog, setCatalog] = useState<{ models: string[]; status: string }>();
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<ImagePanelProps["getCatalog"]>>>();
+  const [catalogError, setCatalogError] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -186,7 +190,7 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
     setRoute(sourceId);
     setModel(options.model ?? "");
     const standard = ratios.find(value => value === options.size);
-    setRatio(standard ?? "自动");
+    setRatio(standard ?? "");
     setDimensions(standard ? "" : options.size ?? "");
     setResolution(options.resolution);
     setN(options.n as typeof counts[number]);
@@ -200,11 +204,12 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
     const sequence = ++catalogRequest.current;
     setLoading(true);
     setCatalog(undefined);
+    setCatalogError("");
     try {
       const data = await getCatalog(value);
       if (sequence === catalogRequest.current) setCatalog(data);
     } catch (err) {
-      if (sequence === catalogRequest.current) setCatalog({ models: [], status: (err as Error).message });
+      if (sequence === catalogRequest.current) setCatalogError((err as Error).message);
     } finally {
       if (sequence === catalogRequest.current) setLoading(false);
     }
@@ -225,8 +230,8 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
   }, []);
 
   function parameters() {
-    return imageOptions.parse({ model: model.trim() || undefined, size: dimensions.trim() ||
-      (ratio === "自动" ? undefined : ratio), resolution: dimensions.includes("x") ? undefined : resolution, n, quality, background, complexity });
+    return imageOptions.parse({ model: model.trim() || undefined, size: dimensions.trim() || ratio || undefined,
+      resolution: dimensions.includes("x") ? undefined : resolution, n, quality, background, complexity });
   }
 
   async function updatePresets(update: (current: StudioSettings) => StudioSettings, nextSelection = selectedPreset) {
@@ -279,10 +284,13 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
   const { foreground, foregroundMuted, surface1 } = theme;
   const fieldStyle = { color: foreground, backgroundColor: surface1, borderRadius: 7, paddingHorizontal: 9, paddingVertical: 7, fontSize: 13 };
   const presets = settings?.values.presets ?? [];
+  const sources = (settings?.values.sources ?? []).filter(item => item.enabled);
+  const showAuto = (value: string) => value === "" || value === "auto" ? t("auto") : value;
   const presetOptions = presets.map(item => ({ value: item.id,
-    label: `${item.label}${item.id === settings?.values.defaultPresetId ? "（默认）" : ""}` }));
-  const sourceDefault = "使用来源默认模型";
+    label: item.id === settings?.values.defaultPresetId ? t("defaultPreset", { name: item.label }) : item.label }));
+  const sourceDefault = t("defaultModel");
   const modelOptions = [{ value: "", label: sourceDefault }, ...(catalog?.models ?? []).map(id => ({ value: id, label: id }))];
+  const catalogStatus = catalog?.catalogStatus ? t(`modelStatus.${catalog.catalogStatus}`) : catalog?.status ?? catalogError;
   function action(label: string, onPress: () => void, disabled = false) {
     return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
       style={{ backgroundColor: surface1, padding: 8, borderRadius: 7, opacity: disabled ? 0.55 : 1 }}>
@@ -294,22 +302,22 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
     <View style={{ flexShrink: 1, minHeight: 0 }}>
       {onClose && <View style={{ paddingHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1, borderColor: theme.border,
         flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Text style={{ color: foreground, fontWeight: "600" }}>生图参数</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭生图参数" onPress={() => requestClose()} style={{ padding: 6 }}>
+        <Text style={{ color: foreground, fontWeight: "600" }}>{t("panel")}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("close")} onPress={() => requestClose()} style={{ padding: 6 }}>
           <Text style={{ color: foreground, fontSize: 20 }}>×</Text>
         </Pressable>
       </View>}
       <ScrollView style={{ maxHeight: 590, flexShrink: 1 }} keyboardShouldPersistTaps="always" contentContainerStyle={{ padding: 12, gap: 10 }}>
-      <Choices theme={theme} label="API 来源" options={["auto", ...(settings?.values.sources ?? []).filter(item => item.enabled).map(item => item.id)]} value={route}
-        format={value => value === "auto" ? "自动" : settings?.values.sources.find(item => item.id === value)?.label ?? value}
+      <Choices theme={theme} label={t("source")} options={["auto", ...sources.map(item => item.id)]} value={route}
+        format={value => value === autoSource ? t("discovery") : sources.find(item => item.id === value)?.label ?? showAuto(value)}
         onChange={value => {
           if (value === route) return;
           setRoute(value);
           setDropdown(undefined);
           void refreshCatalog(value);
         }} />
-      <SearchDropdown theme={theme} label="预设" options={presetOptions} value={selectedPreset} placeholder="选择预设"
-        searchLabel="搜索预设" emptyText={presets.length ? "没有匹配的预设" : "暂无预设"} open={dropdown === "presets"}
+      <SearchDropdown theme={theme} label={t("preset")} options={presetOptions} value={selectedPreset} placeholder={t("selectedPreset")}
+        searchLabel={t("searchPresets")} emptyText={t(presets.length ? "noMatchingPresets" : "emptyPresets")} open={dropdown === "presets"}
         onToggle={() => setDropdown(current => current === "presets" ? undefined : "presets")}
         onSelect={id => {
           const preset = presets.find(item => item.id === id);
@@ -318,52 +326,56 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
           setSelectedPreset(id);
           loadParameters(activeSource(settings.values, preset.sourceId), preset.options);
         }} />
-      <SearchDropdown theme={theme} label="图片模型" options={modelOptions} value={model} placeholder={sourceDefault}
-        searchLabel="搜索或输入模型 ID" emptyText="没有匹配的模型" open={dropdown === "models"}
+      <SearchDropdown theme={theme} label={t("model")} options={modelOptions} value={model} placeholder={sourceDefault}
+        searchLabel={t("searchModels")} emptyText={t("noMatchingModels")} open={dropdown === "models"}
         onToggle={() => setDropdown(current => current === "models" ? undefined : "models")}
         onSelect={id => { setModel(id); setDropdown(undefined); }}
         custom={query => query && !modelOptions.some(option => option.value.toLowerCase() === query.toLowerCase() || option.label === query)
-          ? { value: query, label: `使用模型 ID：${query}` } : undefined} />
+          ? { value: query, label: t("customModel", { id: query }) } : undefined} />
       <View style={{ gap: 5, flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
-          {action(loading ? "读取中…" : "读取模型", () => void refreshCatalog(route), loading)}
-        {!!catalog?.status && <Text style={{ color: foregroundMuted, fontSize: 12 }}>{catalog.status}</Text>}
+        {action(t(loading ? "loadingModels" : "loadModels"), () => void refreshCatalog(route), loading)}
+        {!!catalogStatus && <Text style={{ color: foregroundMuted, fontSize: 12 }}>{catalogStatus}</Text>}
       </View>
-      <Choices theme={theme} label="比例" options={ratios} value={ratio} onChange={value => { setRatio(value); setDimensions(""); }} />
-      <Choices theme={theme} label="分辨率" options={resolutions} value={resolution ?? "auto"}
-        onChange={value => { setResolution(value === "auto" ? undefined : value); setDimensions(""); }} format={value => value === "auto" ? "自动" : value} />
-      <Choices theme={theme} label="张数" options={counts} value={n} onChange={setN} />
-      {action(advanced ? "收起高级参数" : "高级参数", () => setAdvanced(!advanced))}
+      <Choices theme={theme} label={t("format.ratio")} options={ratios} value={ratio} format={showAuto}
+        onChange={value => { setRatio(value); setDimensions(""); }} />
+      <Choices theme={theme} label={t("format.resolution")} options={resolutions} value={resolution ?? "auto"}
+        onChange={value => { setResolution(value === "auto" ? undefined : value); setDimensions(""); }} format={showAuto} />
+      <Choices theme={theme} label={t("format.count")} options={counts} value={n} onChange={setN} />
+      {action(t(advanced ? "format.hideAdvanced" : "format.advanced"), () => setAdvanced(!advanced))}
       {advanced && <>
-        <TextInput accessibilityLabel="自定义尺寸" value={dimensions} onChangeText={setDimensions} autoCapitalize="none"
-          placeholder="自定义比例或像素（如 5:4、1536x2048）" placeholderTextColor={foregroundMuted} style={fieldStyle} />
-        <Choices theme={theme} label="质量" options={qualities} value={quality ?? "auto"} onChange={value => setQuality(value === "auto" ? undefined : value)} />
-        <Choices theme={theme} label="背景" options={backgrounds} value={background ?? "auto"} onChange={value => setBackground(value === "auto" ? undefined : value)} />
-        <Choices theme={theme} label="细节复杂度" options={complexities} value={complexity} onChange={value => setComplexity(value === complexity ? undefined : value)} />
+        <TextInput accessibilityLabel={t("format.dimensions")} value={dimensions} onChangeText={setDimensions} autoCapitalize="none"
+          placeholder={t("format.sizeExample")} placeholderTextColor={foregroundMuted} style={fieldStyle} />
+        <Choices theme={theme} label={t("format.quality")} options={qualities} value={quality ?? "auto"} format={showAuto}
+          onChange={value => setQuality(value === "auto" ? undefined : value)} />
+        <Choices theme={theme} label={t("format.background")} options={backgrounds} value={background ?? "auto"} format={showAuto}
+          onChange={value => setBackground(value === "auto" ? undefined : value)} />
+        <Choices theme={theme} label={t("format.complexity")} options={complexities} value={complexity}
+          onChange={value => setComplexity(value === complexity ? undefined : value)} />
       </>}
       {settings && <View style={{ gap: 6, borderTopWidth: 1, borderColor: theme.border, paddingTop: 8 }}>
-        <TextInput accessibilityLabel="预设名称" placeholder="新预设名称" value={presetName} onChangeText={setPresetName}
+        <TextInput accessibilityLabel={t("presetActions.name")} placeholder={t("presetActions.newName")} value={presetName} onChangeText={setPresetName}
           maxLength={60} placeholderTextColor={foregroundMuted} style={fieldStyle} />
         <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-          {action("保存新预设", () => {
+          {action(t("presetActions.save"), () => {
             const id = newSettingsId();
             void updatePresets(current => ({ ...current, presets: [...current.presets,
               { id, label: presetName.trim(), sourceId: activeSource(current, route), options: parameters() }] }), id);
           }, busy || !presetName.trim() || settings.values.presets.length >= 40)}
-          {selectedPreset && action(settings.values.defaultPresetId === selectedPreset ? "取消默认预设" : "设为默认预设", () => void updatePresets(current => ({
+          {selectedPreset && action(t(settings.values.defaultPresetId === selectedPreset ? "presetActions.clearDefault" : "presetActions.makeDefault"), () => void updatePresets(current => ({
             ...current, defaultPresetId: current.defaultPresetId === selectedPreset ? null : selectedPreset,
           })), busy)}
-          {selectedPreset && action("移除所选预设", () => void updatePresets(current => ({ ...current,
+          {selectedPreset && action(t("presetActions.remove"), () => void updatePresets(current => ({ ...current,
             presets: current.presets.filter(item => item.id !== selectedPreset),
             defaultPresetId: current.defaultPresetId === selectedPreset ? null : current.defaultPresetId,
           }), ""), busy)}
         </View>
       </View>}
       {!!error && <Text accessibilityLiveRegion="polite" selectable style={{ color: foreground }}>{error}</Text>}
-      {!onClose && action(busy ? "正在添加…" : "将参数添加到草稿", () => void run(), busy || !canApply)}
+      {!onClose && action(t(busy ? "draft.applying" : "draft.apply"), () => void run(), busy || !canApply)}
       </ScrollView>
       {onClose && <View style={{ padding: 8, borderTopWidth: 1, borderColor: theme.border }}>
-        {settings?.values.autoApplyOnClose ? <Text style={{ color: foregroundMuted, padding: 5 }}>{busy ? "正在保存…" : "关闭时将参数添加到草稿"}</Text>
-          : action(busy ? "正在添加…" : "将参数添加到草稿", () => void run(), busy || !canApply || !settings)}
+        {settings?.values.autoApplyOnClose ? <Text style={{ color: foregroundMuted, padding: 5 }}>{t(busy ? "draft.saving" : "draft.applyOnClose")}</Text>
+          : action(t(busy ? "draft.applying" : "draft.apply"), () => void run(), busy || !canApply || !settings)}
       </View>}
     </View>
   );

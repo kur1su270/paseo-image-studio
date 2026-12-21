@@ -62,7 +62,7 @@ export const imageSource = defineAttachmentSource({
 });
 
 export const imageMenuItem = {
-  id: "open-image-parameters", identifier: "生图", title: "打开完整生图参数",
+  id: "open-image-parameters", identifier: imageSourceTitle, title: "打开完整生图参数",
   subtitle: "模型、比例、分辨率、张数和接口",
   resourceType: "image-parameters-menu", url: "https://paseo.sh/docs/plugins.md",
   text: "用户只打开了生图参数界面。忽略此菜单项。",
@@ -70,7 +70,7 @@ export const imageMenuItem = {
 
 export function imageAttachment(identifier: string, title: string, instruction: string) {
   return {
-    id: identifier, identifier: "生图", title, resourceType: "image-generation",
+    id: identifier, identifier: imageSourceTitle, title, resourceType: "image-generation",
     url: "https://paseo.sh/docs/plugins.md",
     text: `用户已选择生图。请调用 paseo_generate_image 一次并传入 useCurrentMessage=true。${instruction} 工具会读取本轮原始聊天文字和参考图。等待工具结果并告知用户。`,
   };

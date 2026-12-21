@@ -13,15 +13,15 @@ const maxFileBytes = 32 * 1024 * 1024;
 
 export async function listModels(config: ResolvedConnection, signal: AbortSignal) {
   if (config.kind === "magpie") {
-    return { models: await magpieModels(config, signal), status: "已连接 Magpie 图片 MCP" };
+    return { models: await magpieModels(config, signal), status: "已连接 Magpie 图片 MCP", catalogStatus: "magpie" as const };
   }
   const response = await request(endpoint(config.base, "/models"), { headers: config.headers }, signal);
-  if ([404, 405].includes(response.status)) return { models: [], status: "该接口未公开模型目录，请填写模型 ID" };
+  if ([404, 405].includes(response.status)) return { models: [], status: "该接口未公开模型目录，请填写模型 ID", catalogStatus: "unlisted" as const };
   if (!response.ok) throw new Error(`模型目录返回 HTTP ${response.status}。`);
   const data = await response.json() as { data?: { id?: string }[] };
   const ids = Array.isArray(data.data) ? data.data.map(model => model.id).filter((id): id is string => typeof id === "string") : [];
   return { models: [...new Set(ids.filter(id => /image|banana|dall-e|flux|ideogram|recraft|seedream/i.test(id)))],
-    status: "已读取图像模型目录，也可手动填写模型 ID" };
+    status: "已读取图像模型目录，也可手动填写模型 ID", catalogStatus: "images" as const };
 }
 
 export function imageApiSize(input: ImageRequest) {

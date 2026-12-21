@@ -3,10 +3,12 @@
   "name": "Image Studio",
   "description": "Generate and edit images from the chat composer with Magpie or an OpenAI-compatible Images API.",
   "icon": "assets/icon.png",
+  "media": ["assets/panel-en.png"],
   "translations": {
     "zh-CN": {
       "name": "图片生成",
-      "description": "从聊天输入框通过 Magpie 或兼容 Images API 生成和编辑图片。"
+      "description": "从聊天输入框通过 Magpie 或兼容 Images API 生成和编辑图片。",
+      "media": ["assets/panel-zh-CN.png"]
     }
   },
   "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]],

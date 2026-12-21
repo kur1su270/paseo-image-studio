@@ -79,7 +79,7 @@ export const validateSettingsRpc = defineRpc({ name: "image.settings-validate", 
 export const keyRpc = defineRpc({ name: "image.source-key", input: z.object({ id: z.string().uuid(), value: z.string().trim().max(4096) }),
   output: z.object({ present: z.boolean() }) });
 export const sourceCatalogRpc = defineRpc({ name: "image.source-catalog", input: z.object({ sourceId: sourceSelection }),
-  output: z.object({ models: z.array(z.string()), status: z.string() }) });
+  output: z.object({ models: z.array(z.string()), status: z.string(), catalogStatus: z.enum(["magpie", "unlisted", "images"]).optional() }) });
 
 // IDs identify UI rows. The server generates separate opaque IDs for requests and stored originals.
 export function newSettingsId() {

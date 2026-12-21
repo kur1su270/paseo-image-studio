@@ -2,6 +2,7 @@
 
 import { AppRegistry, Platform } from "react-native";
 import { ImagePanel, type ImagePanelProps, type PanelTheme } from "./panel";
+import { imageSourceTitle } from "../shared/image";
 
 const attachButton = '[data-testid="message-input-attach-button"]';
 const inputRoot = '[data-testid="message-input-root"]';
@@ -50,8 +51,13 @@ function waitFor<T>(read: () => T | undefined, signal: AbortSignal, timeout = 80
 
 type Prepare = (connection: Parameters<ImagePanelProps["apply"]>[0], options: Parameters<ImagePanelProps["apply"]>[1]) => Promise<string>;
 
-function clearImageAttachments(input: HTMLElement) {
-  input.querySelectorAll<HTMLElement>('[aria-label="移除 生图 生图"], [aria-label="Remove 生图 生图"]').forEach(button => button.click());
+function clearImageAttachments(input: HTMLElement, sourceTitle: string) {
+  for (const title of new Set([imageSourceTitle, sourceTitle])) {
+    for (const verb of ["移除", "Remove"]) {
+      const label = `${verb} ${title} ${imageSourceTitle}`;
+      input.querySelectorAll<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`).forEach(button => button.click());
+    }
+  }
 }
 
 function mountImagePanel(anchor: HTMLElement, theme: PanelTheme, props: Omit<ImagePanelProps, "theme">,
@@ -60,7 +66,7 @@ function mountImagePanel(anchor: HTMLElement, theme: PanelTheme, props: Omit<Ima
   const node = document.createElement("div");
   node.setAttribute("data-paseo-image-panel", "true");
   node.setAttribute("role", "dialog");
-  node.setAttribute("aria-label", "生图参数");
+  node.setAttribute("aria-label", props.t("panel"));
   Object.assign(node.style, { position: "fixed", zIndex: "1100", overflow: "hidden", boxShadow: "0 8px 24px #0003",
     backgroundColor: theme.surface1, border: `1px solid ${theme.border}`, borderRadius: "8px", display: "flex", flexDirection: "column" });
   document.body.append(node);
@@ -111,7 +117,7 @@ function mountImagePanel(anchor: HTMLElement, theme: PanelTheme, props: Omit<Ima
   return close;
 }
 
-export function bindImageMenu(menuRowId: string, placeholder: string, props: Pick<ImagePanelProps, "getCatalog" | "readSettings" | "writeSettings">, prepare: Prepare) {
+export function bindImageMenu(menuRowId: string, props: Pick<ImagePanelProps, "t" | "getCatalog" | "readSettings" | "writeSettings">, prepare: Prepare) {
   if (Platform.OS !== "web") return () => {};
   document.querySelectorAll<HTMLElement>(floatingPanel).forEach(unmountPanel);
   AppRegistry.registerComponent(appKey, () => ImagePanel);
@@ -122,7 +128,7 @@ export function bindImageMenu(menuRowId: string, placeholder: string, props: Pic
 
   function findSearch() {
     return Array.from(document.querySelectorAll<HTMLInputElement>('input[role="combobox"]'))
-      .find(input => input.placeholder === placeholder && input.getClientRects().length);
+      .find(input => input.placeholder === props.t("menuSearch") && input.getClientRects().length);
   }
   async function applyAttachment(trigger: HTMLElement, id: string, signal: AbortSignal) {
     if (!trigger.isConnected || !trigger.getClientRects().length) throw new Error("当前草稿已关闭。");
@@ -188,7 +194,7 @@ export function bindImageMenu(menuRowId: string, placeholder: string, props: Pic
       async apply(sourceId, options) {
         const id = await prepare(sourceId, options);
         if (controller.signal.aborted || !trigger.isConnected || !trigger.getClientRects().length) throw new Error("当前草稿已关闭。");
-        clearImageAttachments(input);
+        clearImageAttachments(input, props.t("attachment"));
         await applyAttachment(trigger, id, controller.signal);
         dismiss();
       },
