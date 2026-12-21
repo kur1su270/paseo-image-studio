@@ -9,7 +9,7 @@ In Paseo 0.22 or later, open **Settings → Plugins**, enable plugins, and add t
 ## Use
 
 1. Type a prompt in a Codex chat and use Paseo's attachment button to add reference images.
-2. Open **+ → 生图**. Choose a model, aspect ratio, resolution, image count, and API source, or load a saved preset.
+2. Open **+ → 生图**. Choose an aspect ratio, resolution, image count, and API source. The model and preset dropdowns focus their search fields when opened. To use a model missing from the catalogue, type its ID and choose the custom model option.
 3. Apply the parameters to the draft, then send it with Paseo's send button. With automatic apply enabled, close the parameter panel to apply it.
 4. Download individual originals from the image cards in the desktop or web chat.
 

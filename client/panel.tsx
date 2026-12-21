@@ -43,6 +43,67 @@ export function Choices<T extends string | number>({ theme, label, options, valu
   );
 }
 
+type DropdownOption = { value: string; label: string };
+
+function SearchDropdown({ theme, label, placeholder, options, value, open, onToggle, onSelect, searchLabel, emptyText, custom }: {
+  theme: PanelTheme;
+  label: string;
+  placeholder: string;
+  options: readonly DropdownOption[];
+  value: string;
+  open: boolean;
+  onToggle(): void;
+  onSelect(value: string): void;
+  searchLabel: string;
+  emptyText: string;
+  custom?(query: string): DropdownOption | undefined;
+}) {
+  const [query, setQuery] = useState("");
+  const match = query.trim().toLowerCase();
+  const results = options.filter(option => option.label.toLowerCase().includes(match));
+  const customOption = custom?.(query.trim());
+  const selected = options.find(option => option.value === value)?.label ?? (value || placeholder);
+  const { foreground, foregroundMuted, border, surface1 } = theme;
+
+  function select(option: DropdownOption) {
+    setQuery("");
+    onSelect(option.value);
+  }
+
+  function optionRow(option: DropdownOption) {
+    const isSelected = option.value === value;
+    return <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected: isSelected }}
+      onPress={() => select(option)} style={{ paddingHorizontal: 9, paddingVertical: 7, flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <Text style={{ color: foreground, flex: 1, fontSize: 13, fontWeight: isSelected ? "600" : "400" }}>{option.label}</Text>
+      {isSelected && <Text accessible={false} style={{ color: foreground }}>✓</Text>}
+    </Pressable>;
+  }
+
+  return <View style={{ gap: 5 }}>
+    <Text style={{ color: foregroundMuted, fontSize: 12 }}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}：${selected}`} accessibilityState={{ expanded: open }}
+      onPress={() => { setQuery(""); onToggle(); }} style={{ flexDirection: "row", alignItems: "center", gap: 8,
+        paddingHorizontal: 9, paddingVertical: 7, backgroundColor: surface1, borderWidth: 1, borderColor: border, borderRadius: 7 }}>
+      <Text numberOfLines={1} style={{ flex: 1, color: foreground, fontSize: 13 }}>{selected}</Text>
+      <Text accessible={false} style={{ color: foregroundMuted }}>{open ? "▴" : "▾"}</Text>
+    </Pressable>
+    {open && <View style={{ backgroundColor: surface1, borderWidth: 1, borderColor: border, borderRadius: 7 }}>
+      <TextInput autoFocus accessibilityLabel={searchLabel} placeholder={searchLabel} value={query} onChangeText={setQuery}
+        autoCapitalize="none" autoCorrect={false} maxLength={240} placeholderTextColor={foregroundMuted}
+        style={{ color: foreground, borderBottomWidth: 1, borderColor: border, paddingHorizontal: 9, paddingVertical: 7, fontSize: 13 }}
+        onSubmitEditing={() => {
+          const option = results.find(item => item.label.toLowerCase() === match) ?? results[0] ?? customOption;
+          if (option) select(option);
+        }} />
+      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 136 }}>
+        {results.map(optionRow)}
+        {customOption && optionRow(customOption)}
+        {!results.length && !customOption && <Text style={{ color: foregroundMuted, padding: 9, fontSize: 13 }}>{emptyText}</Text>}
+      </ScrollView>
+    </View>}
+  </View>;
+}
+
 function useImageLauncher(composer: PluginComposer | undefined, open: () => void) {
   const handled = useRef(false);
   const openRef = useRef(open);
@@ -95,7 +156,7 @@ export type ImagePanelProps = {
   apply(sourceId: SourceSelection, options: ImageOptions): Promise<void>;
   canApply?: boolean;
   onClose?(): void;
-  registerClose?(close: (() => void) | undefined): void;
+  registerClose?(close: ((reason?: "escape") => void) | undefined): void;
   isApplying?(): boolean;
 };
 
@@ -113,7 +174,7 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
   const [background, setBackground] = useState<ImageRequest["background"]>();
   const [complexity, setComplexity] = useState<ImageRequest["complexity"]>();
   const [advanced, setAdvanced] = useState(false);
-  const [showModels, setShowModels] = useState(false);
+  const [dropdown, setDropdown] = useState<"presets" | "models">();
   const [catalog, setCatalog] = useState<{ models: string[]; status: string }>();
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -132,7 +193,6 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
     setQuality(options.quality);
     setBackground(options.background);
     setComplexity(options.complexity);
-    setShowModels(false);
     void refreshCatalog(sourceId);
   }
 
@@ -200,7 +260,11 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
     }
   }
 
-  function requestClose() {
+  function requestClose(reason?: "escape") {
+    if (reason === "escape" && dropdown) {
+      setDropdown(undefined);
+      return;
+    }
     if (settings?.values.autoApplyOnClose && canApply) void run();
     else onClose?.();
   }
@@ -208,12 +272,17 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
   const closeRef = useRef(requestClose);
   closeRef.current = requestClose;
   useEffect(() => {
-    registerClose?.(() => closeRef.current());
+    registerClose?.(reason => closeRef.current(reason));
     return () => registerClose?.(undefined);
   }, [registerClose]);
 
   const { foreground, foregroundMuted, surface1 } = theme;
   const fieldStyle = { color: foreground, backgroundColor: surface1, borderRadius: 7, paddingHorizontal: 9, paddingVertical: 7, fontSize: 13 };
+  const presets = settings?.values.presets ?? [];
+  const presetOptions = presets.map(item => ({ value: item.id,
+    label: `${item.label}${item.id === settings?.values.defaultPresetId ? "（默认）" : ""}` }));
+  const sourceDefault = "使用来源默认模型";
+  const modelOptions = [{ value: "", label: sourceDefault }, ...(catalog?.models ?? []).map(id => ({ value: id, label: id }))];
   function action(label: string, onPress: () => void, disabled = false) {
     return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
       style={{ backgroundColor: surface1, padding: 8, borderRadius: 7, opacity: disabled ? 0.55 : 1 }}>
@@ -226,39 +295,38 @@ export function ImagePanel({ theme, getCatalog, readSettings, writeSettings, app
       {onClose && <View style={{ paddingHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1, borderColor: theme.border,
         flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Text style={{ color: foreground, fontWeight: "600" }}>生图参数</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭生图参数" onPress={requestClose} style={{ padding: 6 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭生图参数" onPress={() => requestClose()} style={{ padding: 6 }}>
           <Text style={{ color: foreground, fontSize: 20 }}>×</Text>
         </Pressable>
       </View>}
-      <ScrollView style={{ maxHeight: 590, flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12, gap: 10 }}>
+      <ScrollView style={{ maxHeight: 590, flexShrink: 1 }} keyboardShouldPersistTaps="always" contentContainerStyle={{ padding: 12, gap: 10 }}>
       <Choices theme={theme} label="API 来源" options={["auto", ...(settings?.values.sources ?? []).filter(item => item.enabled).map(item => item.id)]} value={route}
         format={value => value === "auto" ? "自动" : settings?.values.sources.find(item => item.id === value)?.label ?? value}
         onChange={value => {
           if (value === route) return;
           setRoute(value);
-          setShowModels(false);
+          setDropdown(undefined);
           void refreshCatalog(value);
         }} />
-      {!!settings?.values.presets.length && <Choices theme={theme} label="预设" options={settings.values.presets.map(item => item.id)} value={selectedPreset}
-        format={id => { const item = settings.values.presets.find(preset => preset.id === id); return `${item?.label ?? id}${id === settings.values.defaultPresetId ? "（默认）" : ""}`; }}
-        onChange={id => {
-          const preset = settings.values.presets.find(item => item.id === id);
-          if (!preset) return;
+      <SearchDropdown theme={theme} label="预设" options={presetOptions} value={selectedPreset} placeholder="选择预设"
+        searchLabel="搜索预设" emptyText={presets.length ? "没有匹配的预设" : "暂无预设"} open={dropdown === "presets"}
+        onToggle={() => setDropdown(current => current === "presets" ? undefined : "presets")}
+        onSelect={id => {
+          const preset = presets.find(item => item.id === id);
+          if (!preset || !settings) return;
+          setDropdown(undefined);
           setSelectedPreset(id);
           loadParameters(activeSource(settings.values, preset.sourceId), preset.options);
-        }} />}
-      <View style={{ gap: 5 }}>
-        <Text style={{ color: foregroundMuted, fontSize: 12 }}>图片模型</Text>
-        <TextInput accessibilityLabel="图片模型 ID" autoCapitalize="none" autoCorrect={false} value={model} onChangeText={setModel}
-          placeholder="留空使用来源默认模型"
-          placeholderTextColor={foregroundMuted} style={fieldStyle} />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7, alignItems: "center" }}>
-          {!!catalog?.models.length && action(showModels ? "收起模型" : `选择模型 (${catalog.models.length})`, () => setShowModels(!showModels))}
+        }} />
+      <SearchDropdown theme={theme} label="图片模型" options={modelOptions} value={model} placeholder={sourceDefault}
+        searchLabel="搜索或输入模型 ID" emptyText="没有匹配的模型" open={dropdown === "models"}
+        onToggle={() => setDropdown(current => current === "models" ? undefined : "models")}
+        onSelect={id => { setModel(id); setDropdown(undefined); }}
+        custom={query => query && !modelOptions.some(option => option.value.toLowerCase() === query.toLowerCase() || option.label === query)
+          ? { value: query, label: `使用模型 ID：${query}` } : undefined} />
+      <View style={{ gap: 5, flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
           {action(loading ? "读取中…" : "读取模型", () => void refreshCatalog(route), loading)}
-        </View>
         {!!catalog?.status && <Text style={{ color: foregroundMuted, fontSize: 12 }}>{catalog.status}</Text>}
-        {showModels && catalog && <Choices theme={theme} label="可用模型" options={catalog.models} value={model}
-          onChange={value => { setModel(value); setShowModels(false); }} />}
       </View>
       <Choices theme={theme} label="比例" options={ratios} value={ratio} onChange={value => { setRatio(value); setDimensions(""); }} />
       <Choices theme={theme} label="分辨率" options={resolutions} value={resolution ?? "auto"}

@@ -64,7 +64,7 @@ function mountImagePanel(anchor: HTMLElement, theme: PanelTheme, props: Omit<Ima
   Object.assign(node.style, { position: "fixed", zIndex: "1100", overflow: "hidden", boxShadow: "0 8px 24px #0003",
     backgroundColor: theme.surface1, border: `1px solid ${theme.border}`, borderRadius: "8px", display: "flex", flexDirection: "column" });
   document.body.append(node);
-  let requestClose: (() => void) | undefined;
+  let requestClose: ((reason?: "escape") => void) | undefined;
   registry.runApplication(appKey, { rootTag: node, initialProps: { ...props, theme, onClose: () => close(),
     registerClose: callback => { requestClose = callback; } } });
 
@@ -84,9 +84,11 @@ function mountImagePanel(anchor: HTMLElement, theme: PanelTheme, props: Omit<Ima
     }
   }
   function keyDown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || props.isApplying?.()) return;
+    if (event.key !== "Escape" || event.isComposing || props.isApplying?.()) return;
+    event.preventDefault();
     event.stopPropagation();
-    (requestClose ?? close)();
+    if (requestClose) requestClose("escape");
+    else close();
   }
   const monitor = new ResizeObserver(position);
   monitor.observe(input);
