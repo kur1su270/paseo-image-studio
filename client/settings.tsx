@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PanResponder, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
-import { activeSource, defaultTemplate, keyRpc, newSettingsId, settingsInfoRpc, studioSchema, studioSettings, templateTokens, validateSettingsRpc, type ApiSource, type StudioSettings } from "../shared/settings";
+import { activeSource, defaultGenerationTimeoutSeconds, defaultTemplate, keyRpc, newSettingsId, settingsInfoRpc, studioSchema, studioSettings, templateTokens, validateSettingsRpc, type ApiSource, type StudioSettings } from "../shared/settings";
 import { Choices, type PanelTheme } from "./panel";
 
 export function StudioSettingsScreen({ theme, layout }: PluginSurfaceProps) {
@@ -19,6 +19,7 @@ export function StudioSettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [nText, setNText] = useState("1");
+  const [timeoutText, setTimeoutText] = useState(String(defaultGenerationTimeoutSeconds));
   const rows = useRef<Record<string, { y: number; height: number }>>({});
   const colors = theme.colors;
 
@@ -27,6 +28,7 @@ export function StudioSettingsScreen({ theme, layout }: PluginSurfaceProps) {
     if (store.status !== "ready" || dirty) return;
     setDraft(store.values);
     setNText(String(store.values.defaults.n));
+    setTimeoutText(String(store.values.generationTimeoutSeconds));
     setRevision(store.revision);
   }, [store.status, store.status === "ready" ? store.revision : undefined, dirty]);
 
@@ -46,7 +48,12 @@ export function StudioSettingsScreen({ theme, layout }: PluginSurfaceProps) {
 
   async function save() {
     if (!draft || busy) return;
-    const parsed = studioSchema.safeParse(draft);
+    const seconds = timeoutText.trim();
+    if (seconds && !/^\d+$/.test(seconds)) {
+      setMessage("生图等待上限须为正整数秒。");
+      return;
+    }
+    const parsed = studioSchema.safeParse({ ...draft, generationTimeoutSeconds: seconds ? Number(seconds) : undefined });
     if (!parsed.success) { setMessage(parsed.error.issues[0].message); return; }
     if (parsed.data.sources.some(source => source.kind !== "current" && !source.baseUrl)) {
       setMessage("请为自定义来源填写 API Base URL。");
@@ -102,9 +109,11 @@ export function StudioSettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const title = (value: string) => <Text style={{ color: colors.foreground, fontSize: theme.fontSize?.lg ?? 18, fontWeight: "700" }}>{value}</Text>;
   const button = (label: string, action: () => void, disabled = false) => <Pressable accessibilityRole="button" accessibilityLabel={label}
     onPress={action} disabled={disabled || busy} style={{ backgroundColor: colors.surface2, padding: 8, borderRadius: 6, opacity: disabled ? 0.5 : 1 }}>{text(label)}</Pressable>;
-  const field = (label: string, value: string, onChangeText: (value: string) => void, placeholder = "", secret = false) => <View style={{ gap: 4 }}>
+  const field = (label: string, value: string, onChangeText: (value: string) => void, placeholder = "",
+    options: { secret?: boolean; numeric?: boolean } = {}) => <View style={{ gap: 4 }}>
     {text(label)}
-    <TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} placeholder={placeholder} secureTextEntry={secret}
+    <TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} placeholder={placeholder} secureTextEntry={options.secret}
+      inputMode={options.numeric ? "numeric" : undefined}
       autoCapitalize="none" autoCorrect={false} editable={!busy} placeholderTextColor={colors.foregroundMuted}
       style={{ color: colors.foreground, borderWidth: 1, borderColor: colors.border, borderRadius: 7, padding: 8, backgroundColor: colors.surface0 }} />
   </View>;
@@ -121,6 +130,14 @@ export function StudioSettingsScreen({ theme, layout }: PluginSurfaceProps) {
       {field("图片命名规则", draft.filenameTemplate, filenameTemplate => patch({ filenameTemplate }), defaultTemplate)}
       {text(`最多 3 层子文件夹，例如 {date}/{model}/{timestamp}_{index}.{ext}。变量 ${templateTokens.map(token => `{${token}}`).join("、")}。`, true)}
       {button("恢复默认命名规则", () => patch({ filenameTemplate: defaultTemplate }))}
+    </View>
+    <View style={card}>
+      {field("生图等待上限（秒）", timeoutText, value => {
+        setTimeoutText(value);
+        setDirty(true);
+        setMessage("");
+      }, String(defaultGenerationTimeoutSeconds), { numeric: true })}
+      {text(`留空恢复默认 ${defaultGenerationTimeoutSeconds} 秒。此时限包含来源检查、生成和下载。Codex 或 API 服务可能更早结束等待。`, true)}
     </View>
     <View style={card}>
       {title("API 来源")}
@@ -145,7 +162,7 @@ export function StudioSettingsScreen({ theme, layout }: PluginSurfaceProps) {
               {field("API Key", secretEdits[source.id] ?? "", value => {
                 setDirty(true);
                 setSecretEdits(current => ({ ...current, [source.id]: value }));
-              }, info?.keySourceIds.includes(source.id) ? "已保存，输入可替换" : "可选，保存在 daemon 本机", true)}
+              }, info?.keySourceIds.includes(source.id) ? "已保存，输入可替换" : "可选，保存在 daemon 本机", { secret: true })}
               {button("清除已保存 Key", () => { setDirty(true); setSecretEdits(current => ({ ...current, [source.id]: "" })); })}
               {button("从列表移除", () => change(current => ({ ...current, sources: current.sources.filter(item => item.id !== source.id),
                 defaultSourceId: current.defaultSourceId === source.id ? "auto" : current.defaultSourceId,

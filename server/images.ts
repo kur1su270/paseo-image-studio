@@ -245,7 +245,10 @@ async function callImages(config: ResolvedConnection, input: ImageRequest, image
   const response = await request(endpoint(config.base, images.length ? "/images/edits" : "/images/generations"), {
     method: "POST", headers, body,
   }, signal);
-  const payload = await response.json().catch(() => undefined);
+  const payload = await response.json().catch(() => {
+    signal.throwIfAborted();
+    return undefined;
+  });
   if (!response.ok) {
     const message = payload?.error?.message;
     throw new Error(`Images API 返回 HTTP ${response.status}。${typeof message === "string" ? cleanMessage(message, config) : ""}`);

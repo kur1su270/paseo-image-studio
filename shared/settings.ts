@@ -4,6 +4,9 @@ import { imageOptions } from "./image";
 
 export const autoSource = "codex-auto";
 export const defaultTemplate = "{timestamp}_{model}_{ratio}_{resolution}_{index}.{ext}";
+export const defaultGenerationTimeoutSeconds = 240;
+// Node's timers accept at most 2,147,483,647 milliseconds.
+const maxGenerationTimeoutSeconds = Math.floor(2_147_483_647 / 1000);
 export const templateTokens = ["timestamp", "date", "model", "ratio", "resolution", "width", "height", "index", "ext"];
 
 export function validPathPiece(value: string) {
@@ -40,6 +43,10 @@ export const presetSchema = z.object({
 export const studioSchema = z.object({
   directory: z.string().trim().max(2048).default(""),
   filenameTemplate: z.string().trim().min(1).max(240).refine(validTemplate, "命名规则须为相对路径，最多 3 层子文件夹，并使用支持的变量。").default(defaultTemplate),
+  generationTimeoutSeconds: z.int({ error: "生图等待上限须为正整数秒。" })
+    .min(1, "生图等待上限至少为 1 秒。")
+    .max(maxGenerationTimeoutSeconds, "生图等待上限超出了系统计时器的范围。")
+    .default(defaultGenerationTimeoutSeconds),
   sources: z.array(sourceSchema).max(32).default([discoveredSource]).refine(sources =>
     sources.some(source => source.id === autoSource) && new Set(sources.map(source => source.id)).size === sources.length,
   "来源列表须保留一个自动发现项，且 ID 不重复。"),

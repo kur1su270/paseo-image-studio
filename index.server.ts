@@ -57,11 +57,26 @@ export default function contribute(server: PluginServerContext) {
         ...Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) };
       const input = imageRequest.parse({ ...parameters, prompt, references });
       const directory = await saveDirectory(configSettings);
-      const requestSignal = nodeAbort.any([signal, nodeAbort.timeout(240_000)]);
-      const resolved = preset?.connection ? { connection: await resolveConnection(preset.connection), model: input.model }
-        : await resolveSource(configSettings, sourceSelection.parse(preset?.sourceId ?? defaults.sourceId), input.model, requestSignal);
-      if (presetId && !prepared.delete(presetId)) throw new Error("这组生图参数已使用。");
-      const { result, images } = await generate(resolved.connection, { ...input, model: resolved.model }, agent.cwd, requestSignal);
+      const { generationTimeoutSeconds } = configSettings;
+      const deadline = nodeAbort.timeout(generationTimeoutSeconds * 1000);
+      const requestSignal = nodeAbort.any([signal, deadline]);
+      const timedOut = () => deadline.aborted && requestSignal.reason === deadline.reason;
+      const timeoutMessage = `生图等待超过 ${generationTimeoutSeconds} 秒。`;
+      let generated: Awaited<ReturnType<typeof generate>>;
+      try {
+        const resolved = preset?.connection ? { connection: await resolveConnection(preset.connection), model: input.model }
+          : await resolveSource(configSettings, sourceSelection.parse(preset?.sourceId ?? defaults.sourceId), input.model, requestSignal);
+        requestSignal.throwIfAborted();
+        if (presetId && !prepared.delete(presetId)) throw new Error("这组生图参数已使用。");
+        generated = await generate(resolved.connection, { ...input, model: resolved.model }, agent.cwd, requestSignal);
+      } catch (error) {
+        if (!timedOut()) throw error;
+        console.warn(timeoutMessage);
+        const detail = error instanceof Error && error !== requestSignal.reason ? ` ${error.message}` : "";
+        throw new Error(timeoutMessage + detail, { cause: error });
+      }
+      const { result, images } = generated;
+      if (timedOut() && images.length < input.n) result.warnings.push(timeoutMessage);
       const saved = await persistGeneratedImages(images, result.servedModel ?? result.requestedModel, directory, configSettings.filenameTemplate);
       for (const [index, image] of images.entries()) {
         await storeOriginal(image.file.id, { root: saved.root, path: saved.paths[index], name: image.file.name });
