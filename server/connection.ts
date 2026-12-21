@@ -38,10 +38,11 @@ export function apiBase(rawUrl: string) {
   } catch {
     throw new Error("请输入有效的 API Base URL。");
   }
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if ((url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
-      url.username || url.password || url.search || url.hash) {
-    throw new Error("API Base 需使用 HTTPS，本机回环可用 HTTP。请将凭据填在 Key 字段。");
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("API Base URL 需以 http:// 或 https:// 开头。");
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error("API Base URL 不应包含用户名、密码、查询参数或片段。请将凭据填在 Key 字段。");
   }
   url.pathname = url.pathname.replace(/\/+$/, "");
   return url;

@@ -205,7 +205,7 @@ async function readReference(value: string, cwd: string, signal: AbortSignal) {
   try {
     path = await realpath(resolve(cwd, value));
   } catch {
-    throw new Error("找不到参考图。请使用工作区文件、Paseo 附件路径或 HTTPS 图片地址。");
+    throw new Error("找不到参考图。请使用工作区文件、Paseo 附件路径或 HTTP/HTTPS 图片地址。");
   }
   const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
   const attachmentDirs = await Promise.all(["uploads", "paseo-attachments"].map(async name => {
